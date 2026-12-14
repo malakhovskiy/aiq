@@ -16,8 +16,9 @@ import time
 
 from . import __version__
 from .client import ChatClient, Completion, endpoints
-from .config import (EFFORTS, THINKING_VALUES, config_candidates, find_config_file,
-                     known_providers, load_toml, resolve)
+from .config import (EFFORTS, THINKING_VALUES, Provider, Settings,
+                     config_candidates, find_config_file, known_providers,
+                     load_toml, resolve)
 from .credentials import mask, resolve_api_key
 from .errors import AiqError, CredentialError, UsageError
 from .history import append_turn, clear
@@ -371,6 +372,11 @@ def main(argv=None) -> int:
         out.write("aiq " + __version__ + chr(10))
         return 0
 
+    # A brand new machine has no config file and no exported key. That must not
+    # stop the very commands that get you out of that state: writing the starter
+    # file, listing the presets, or clearing the history file.
+    lenient = (command in ("models", "history")
+               or (command == "config" and getattr(args, "config_init", False)))
     try:
         settings, warnings = resolve({
             "provider": args.provider, "model": args.model, "system": args.system,
@@ -379,8 +385,11 @@ def main(argv=None) -> int:
             "no_stream": args.no_stream, "config": args.config,
         })
     except AiqError as exc:
-        err.write("aiq: " + str(exc) + chr(10))
-        return exc.exit_code
+        if not lenient:
+            err.write("aiq: " + str(exc) + chr(10))
+            return exc.exit_code
+        settings = Settings(provider=Provider(name="(no provider)"), model="(no model)")
+        warnings = [str(exc)]
 
     try:
         return RUNNERS[command](args, settings, warnings, out, err)

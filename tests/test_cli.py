@@ -168,6 +168,27 @@ class CommandTests(unittest.TestCase):
         code, _, _ = run(["config", "--init", "--force"], env_overrides=env_overrides)
         self.assertEqual(code, 0)
 
+    def test_bootstrap_commands_work_with_nothing_configured(self):
+        # The README tells a newcomer to run these first, on a machine that has
+        # neither a config file nor an exported key. They must not fail because
+        # no provider can be picked yet.
+        empty = {"AIQ_API_KEY": None, "AIQ_PROVIDER": None,
+                 "XDG_CONFIG_HOME": self.config_dir, "XDG_STATE_HOME": self.state}
+        code, out, _ = run(["models"], env_overrides=empty)
+        self.assertEqual(code, 0)
+        self.assertIn("openai", out)
+        code, _, _ = run(["history", "--clear"], env_overrides=empty)
+        self.assertEqual(code, 0)
+        code, out, _ = run(["config", "--init"], env_overrides=empty)
+        self.assertEqual(code, 0)
+        self.assertTrue((Path(self.config_dir) / "aiq" / "config.toml").is_file())
+
+    def test_asking_still_needs_a_provider(self):
+        code, _, err = run(["hello"], env_overrides={"AIQ_API_KEY": None,
+                                                     "AIQ_PROVIDER": None})
+        self.assertEqual(code, 3)
+        self.assertIn("provider", err)
+
     def test_config_prints_the_effective_settings_without_the_key(self):
         code, out, _ = run(["config"])
         self.assertEqual(code, 0)

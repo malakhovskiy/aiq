@@ -22,6 +22,9 @@ First public release.
 - Four ways to supply an API key: `api_key`, `api_key_env`, `api_key_file`,
   `api_key_command`, plus an optional lookup in the DeepSeek Harness credential
   store that can be switched off per provider.
+- `config --init`, `models` and `history` run before anything is configured, so
+  the first steps in the README work on a machine that has no config file and
+  no exported key yet.
 - `--thinking on|off|auto`, `--no-thinking`, `--show-thinking`, with the wire
   representation chosen per provider (`reasoning_toggle`, `thinking_off_payload`,
   `thinking_on_payload`) and an automatic retry when a reasoning model exhausts
