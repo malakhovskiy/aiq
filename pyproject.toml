@@ -1,0 +1,40 @@
+# Packaging for aiq, a terminal client for OpenAI-compatible chat endpoints.
+# Install with: python -m pip install .   (or pipx install git+... in production)
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aiq"
+version = "1.0.0"
+description = "Ask an AI model from the terminal, in one line."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+authors = [{ name = "Vladislav Malakhovskiy", email = "malakhovskiy@gmail.com" }]
+keywords = ["cli", "ai", "llm", "terminal", "openai", "vllm", "chat-completions"]
+classifiers = [
+  "Development Status :: 5 - Production/Stable",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "Operating System :: MacOS",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Topic :: Utilities",
+]
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.urls]
+Homepage = "https://github.com/malakhovskiy/aiq"
+Issues = "https://github.com/malakhovskiy/aiq/issues"
+
+[project.scripts]
+aiq = "aiq.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

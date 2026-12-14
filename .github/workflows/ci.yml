@@ -1,0 +1,36 @@
+# The suite is offline and dependency free, so CI needs nothing but Python.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: tests on Python ${{ matrix.python-version }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install
+        run: python -m pip install --upgrade pip && python -m pip install .
+      - name: Unit tests
+        run: python -m unittest discover -s tests -t . -v
+      - name: Console script smoke test
+        run: |
+          aiq --version
+          aiq config --init --force
+          aiq models | grep -q openai
+          aiq >/dev/null 2>&1 || test "$?" -eq 2
+

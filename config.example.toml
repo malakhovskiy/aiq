@@ -1,0 +1,67 @@
+# Sample configuration for aiq.
+#
+# Copy this file to ~/.config/aiq/config.toml (run: aiq config --init) and edit
+# it. Every key is optional; the full reference is docs/configuration.md.
+#
+# Layering, later wins: defaults < provider preset < this file < AIQ_* env < flags.
+
+# Provider used when --provider is not given. If omitted, aiq picks the only
+# provider defined below, or falls back to a preset whose API key is set.
+default_provider = "example-gateway"
+
+# Model used when the provider block does not set one.
+# default_model = "gpt-4o-mini"
+
+# Global defaults, each overridable by a flag or an AIQ_* variable.
+max_tokens = 4096          # thinking included: reasoning models need headroom
+timeout = 240              # seconds
+stream = true              # print tokens as they arrive
+history = true             # remember the last exchange for --continue
+# history_path = "~/.local/state/aiq/session.json"
+# color = "auto"           # auto | always | never (NO_COLOR is respected)
+
+# A system prompt that fits terminal use; leave it out for the built-in one.
+# system_prompt = "Answer in one short paragraph."
+
+[providers.example-gateway]
+display_name = "Example gateway"
+base_url = "https://gateway.example.com/"
+model = "my-model"
+models = ["my-model", "my-model-pro"]
+
+# --- Where the API key comes from (pick exactly one) ----------------------
+# 1. An environment variable. Recommended: nothing secret lives in the file.
+api_key_env = "EXAMPLE_GATEWAY_API_KEY"
+# 2. A file holding only the key, e.g. chmod 600.
+# api_key_file = "~/.config/aiq/keys/example-gateway.key"
+# 3. A command, for password managers: pass, op, aws-vault, gpg...
+# api_key_command = "pass show ai/example-gateway | head -1"
+# 4. In the file itself - works, but the file then holds a secret.
+# api_key = "sk-..."
+
+# --- Reasoning models ------------------------------------------------------
+# How --thinking/--no-thinking is expressed on the wire:
+#   none                 do not send anything, the server decides
+#   chat_template_kwargs {"chat_template_kwargs": {"enable_thinking": false}} (vLLM)
+#   reasoning_effort     rely on --effort instead (OpenAI style)
+reasoning_toggle = "chat_template_kwargs"
+
+# Gateways that expect something else can override the whole fragment:
+# thinking_off_payload = { enable_thinking = false }
+# thinking_on_payload = { enable_thinking = true }
+
+# --- Extras ----------------------------------------------------------------
+# Extra headers sent with every request (tenants, routing, tracing).
+# headers = { "X-Tenant" = "team-ai" }
+# Extra fields merged into every request body.
+# extra_payload = { user = "aiq" }
+
+# Set to false if you do not want aiq to look in the DeepSeek Harness
+# credential store (~/.dsh/.env, ~/.dsh/.credentials.yaml) for the key above.
+# dsh_credentials = true
+
+# A second, local provider that needs no key at all:
+# [providers.ollama]
+# base_url = "http://localhost:11434/v1"
+# api_key = "ollama"
+# model = "llama3.2"
