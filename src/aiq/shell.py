@@ -147,11 +147,14 @@ def current_shell() -> str:
         return "powershell"
 
 
-def match_console_encoding(stream) -> None:
+def match_console_encoding(stream, shell: str) -> None:
     """Write what the next program in a Windows pipeline will decode.
 
     Python encodes piped output with the ANSI code page, while PowerShell and
     cmd read it with the console one, which garbles any non-ASCII file name.
+    With a UTF-8 console, cmd reads its input byte by byte and garbles it in any
+    case, so there only ASCII is let through: better no command than one that
+    runs on the wrong file.
     """
     if sys.platform != "win32" or stream.isatty():
         return
@@ -159,7 +162,8 @@ def match_console_encoding(stream) -> None:
 
     page = ctypes.windll.kernel32.GetConsoleOutputCP()
     if page and hasattr(stream, "reconfigure"):
-        stream.reconfigure(encoding="utf-8" if page == 65001 else "cp" + str(page))
+        utf8 = "ascii" if shell == "cmd" else "utf-8"
+        stream.reconfigure(encoding=utf8 if page == 65001 else "cp" + str(page))
 
 
 def command_prompt(shell: str) -> str:

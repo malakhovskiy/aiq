@@ -68,10 +68,14 @@ class PipelineTests(unittest.TestCase):
 
     @unittest.skipUnless(sys.platform == "win32", "needs Windows")
     def test_cmd(self):
-        pipeline = 'cmd /c "' + sys.executable + '" -m aiq.cli --exec q | cmd /q'
-        prompt, files, err = self.pipe(pipeline, "echo x>" + NAME)
-        self.assertIn("cmd.exe", prompt)
-        self.assertEqual(files, [NAME], err)
+        # cmd garbles UTF-8 input, so there a name like this must be refused.
+        for page, name, expected in (("437", NAME, [NAME]), ("65001", NAME, []),
+                                     ("65001", "plain.txt", ["plain.txt"])):
+            pipeline = ('cmd /c "chcp ' + page + '>nul & "' + sys.executable
+                        + '" -m aiq.cli --exec q | cmd /q & chcp 65001>nul"')
+            prompt, files, err = self.pipe(pipeline, "echo x>" + name)
+            self.assertIn("cmd.exe", prompt)
+            self.assertEqual(files, expected, (page, err))
 
 
 if __name__ == "__main__":

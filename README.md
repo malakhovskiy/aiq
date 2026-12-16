@@ -250,7 +250,8 @@ aiq --exec "show me size of directories here" | cmd /q
 aiq writes for the shell it was started from; `--shell` picks another one:
 `bash`, `sh`, `zsh`, `dash`, `ksh`, `powershell` (5.1), `pwsh` (7) or `cmd`.
 PowerShell runs piped text line by line, so a command that spans several lines
-is refused for it, and for `cmd` as well.
+is refused for it, and for `cmd` as well. In a UTF-8 console (`chcp 65001`) `cmd`
+garbles non-ASCII input, so such commands are refused too: use PowerShell there.
 
 **The command runs without confirmation.** The model is told not to change
 anything you did not ask for, but that is an instruction, not a guarantee. For

@@ -248,12 +248,13 @@ def run_aiq(args, settings, warnings, out, err) -> int:
         if not plain and not out.isatty():  # show what the shell is about to run
             err.write("".join("+ " + line + chr(10) for line in command.splitlines()))
             err.flush()
-        match_console_encoding(out)
+        match_console_encoding(out, shell)
         try:
             out.write(command + chr(10))
         except UnicodeEncodeError as exc:
-            raise ModelError("the console code page cannot represent this command:\n" + command,
-                             hint="switch the console to UTF-8 first: chcp 65001") from exc
+            raise ModelError("this command cannot be piped with the current console code page:\n"
+                             + command, hint="use PowerShell for this one" if shell == "cmd"
+                             else "switch the console to UTF-8 first: chcp 65001") from exc
     elif args.json_out:
         out.write(json.dumps({"provider": settings.provider.name, "model": result.model,
                               "answer": result.text, "thinking": result.thinking or None,
