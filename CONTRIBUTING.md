@@ -14,7 +14,8 @@ python3 -m pip install -e .                      # so that aiq runs from the tre
 Every new behaviour needs a test, and every fixed bug needs a test that would
 have caught it. The suite runs without network access and without third-party
 packages: keep it that way. Where a test needs the network, replace
-`ChatClient._open` rather than reaching for `responses` or `requests-mock`.
+`ChatClient._open` rather than reaching for `responses` or `requests-mock`. Only
+`tests/test_pipeline.py`, which runs real shells, uses a server on localhost.
 
 ## Conventions
 

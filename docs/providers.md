@@ -116,5 +116,8 @@ extra_payload = { user = "aiq" }
 | `unknown provider ...` | the name must match a preset or a `[providers.*]` block |
 | `HTTP 401` | wrong key, or the key reached the wrong gateway |
 | `HTTP 404` on both candidates | `base_url` is missing its path prefix |
+| `HTTP 429` | the provider limits your request rate or your quota is used up |
 | `could not reach ...` | VPN, corporate network, or `ollama serve` not running |
 | empty answer with thinking | `--max-tokens` too small, or use `--no-thinking` |
+| `the model returned no command` | rephrase the request, or pass `--no-exec` for prose |
+| prose arrives in the shell | the shell was not detected: pass `--exec` |

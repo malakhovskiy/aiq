@@ -2,6 +2,8 @@
 
 - File: `$XDG_CONFIG_HOME/aiq/config.toml` (default `~/.config/aiq/config.toml`),
   or `~/.aiqrc`, or `--config PATH` / `$AIQ_CONFIG`.
+- On Windows the paths are the same, under your user folder:
+  `C:\Users\you\.config\aiq\config.toml`.
 - Format: TOML. The first existing file wins; files are not merged.
 - Unknown keys are an error rather than a silent typo, and the message names them.
 - Precedence: defaults < provider preset < config file < `AIQ_*` variables < flags.
@@ -27,6 +29,9 @@
 The built-in system prompt asks for a short, terminal-sized answer in the
 language of the question, with commands in Markdown. Override it when you want
 a different voice, for example `system_prompt = "Answer in two sentences."`
+
+Command mode (`| bash`, `--exec`, `--shell`) uses a prompt of its own and ignores
+`system_prompt` and `AIQ_SYSTEM`; text passed with `--system` is added to it.
 
 ## `[providers.<name>]`
 

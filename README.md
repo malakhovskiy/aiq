@@ -24,6 +24,8 @@ account of its own — it uses the provider and the key you configure.
 - **Zero config for the common cases**: export `OPENAI_API_KEY` and it just runs.
 - **Keys stay where you keep them**: environment variable, file, password
   manager command, or the DeepSeek Harness credential store.
+- **Writes the command for you**: `aiq 'size of directories here' | bash` runs it,
+  `--exec` only prints it. [PowerShell and cmd](#straight-into-a-shell) work too.
 - **Made for a shell, not a chat UI**: pipe stdin in, `--json` out, real exit
   codes, and no colour when the output is redirected.
 
@@ -34,8 +36,8 @@ Contents: [Install](#install) · [Quick start](#quick-start) ·
 
 ## Install
 
-Python 3.11 or newer is required (`tomllib`; on older Pythons install `tomli`
-as well). No other dependencies.
+Python 3.11 or newer is required, and nothing else. aiq runs on Linux, macOS and
+Windows.
 
 ```bash
 # from a clone of this repository
@@ -46,8 +48,8 @@ pipx install git+https://github.com/malakhovskiy/aiq.git
 ```
 
 `pipx` is the recommended route: it installs `aiq` into its own virtual
-environment and links it into `~/.local/bin`, which is already on the PATH in
-most setups.
+environment and links it into `~/.local/bin`. If the command is not found
+afterwards, run `pipx ensurepath` and open a new terminal.
 
 ### Run it without installing
 
@@ -63,6 +65,13 @@ PYTHONPATH=src python3 -m aiq.cli 'hello there'
    ```bash
    export OPENAI_API_KEY=sk-...
    aiq 'summarise this error' < build.log
+   ```
+
+   In PowerShell:
+
+   ```powershell
+   $env:OPENAI_API_KEY = 'sk-...'
+   aiq 'how do I find large files?'
    ```
 
 2. Or describe your provider once in a config file:
@@ -176,7 +185,7 @@ aiq --version                                # print the version
 | --- | --- |
 | `-p, --provider NAME` | use that provider instead of the default one |
 | `-m, --model ID` | model id for that provider |
-| `-s, --system TEXT` | replace the system prompt |
+| `-s, --system TEXT` | replace the system prompt; in command mode, add to it |
 | `-t, --temperature X` | sampling temperature |
 | `--max-tokens N` | answer budget, thinking included (default 4096) |
 | `--timeout SECONDS` | request timeout (default 240) |
@@ -257,30 +266,37 @@ garbles non-ASCII input, so such commands are refused too: use PowerShell there.
 anything you did not ask for, but that is an instruction, not a guarantee. For
 anything that deletes or overwrites, look at it with `--exec` first.
 
+**A command that runs is not always right.** The model does not see your files, so
+it may pick the wrong column of a log and still print a plausible table. Describe
+the format in the question, and read the `+` line before you trust a number.
+
 ## Exit codes
 
 | Code | Meaning |
 | --- | --- |
 | `0` | the answer was printed |
-| `2` | nothing to ask, or `config --init` refused to overwrite |
+| `2` | wrong command line, nothing to ask, or `config --init` refused to overwrite |
 | `3` | configuration or key problem (typo in a key, unknown provider, no model); also from `aiq doctor` |
-| `4` | the endpoint was unreachable, failed mid-answer, or the model returned nothing usable |
+| `4` | the endpoint was unreachable, failed mid-answer, or the model returned nothing usable; in command mode, also when the answer is not exactly one command |
 | `130` | interrupted with Ctrl-C |
 
 ## Security
 
-- aiq never stores a key in its configuration and never prints one: `aiq
-  config` and `aiq doctor` show where the key came from, not the key itself.
+- aiq never writes a key anywhere and never prints a whole one: `aiq config`
+  shows where the key comes from, `aiq doctor` adds its first four characters.
 - Recommended setups keep the secret out of the file entirely: `api_key_env`
   (a variable), `api_key_file` (a `chmod 600` file) or `api_key_command`
   (`pass`, `op`, `gpg`...).
 - The optional DeepSeek Harness lookup reads `~/.dsh/.env` and
   `~/.dsh/.credentials.yaml` only to find the variable you named; switch it off
   per provider with `dsh_credentials = false`.
-- Only `http(s)` URLs are used. The request carries your question, so treat it
-  the way you treat anything you paste into a chat box.
-- History is written with owner-only permissions (0600) under
-  `~/.local/state/aiq/`; use `history = false` or `aiq history --clear`.
+- Use an `https` `base_url` for anything that is not on your own machine: every
+  request carries the key. It also carries your question and whatever you piped
+  in, so treat it the way you treat anything you paste into a chat box.
+- In command mode, the output of a model is executed by your shell; see
+  [Straight into a shell](#straight-into-a-shell) for what is and is not checked.
+- History is written under `~/.local/state/aiq/`, with owner-only permissions
+  (0600) on Linux and macOS; use `history = false` or `aiq history --clear`.
 
 ## Development
 
@@ -295,14 +311,16 @@ Layout:
 src/aiq/config.py       config discovery, presets, layering
 src/aiq/credentials.py  where the API key comes from
 src/aiq/client.py       HTTP, SSE parsing, thinking handling
-src/aiq/shell.py        command mode: spotting | bash, extracting the command
+src/aiq/shell.py        command mode: finding the shell, extracting the command
 src/aiq/history.py      the small JSON file behind --continue
 src/aiq/cli.py          argument parsing and the commands
 src/aiq/errors.py       error types and their exit codes
 ```
 
 The network layer has one injection point, `ChatClient._open`, which is what
-the tests replace: the suite runs offline and finishes in under a second.
+the tests replace. `tests/test_pipeline.py` is the exception: it runs real
+pipelines (`| bash`, `| iex`, `| cmd`) against a server on localhost. The suite
+needs no internet access and takes a few seconds.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the conventions and
 [CHANGELOG.md](CHANGELOG.md) for what changed.
