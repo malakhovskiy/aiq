@@ -333,6 +333,8 @@ def pick_provider(file_providers: dict | None, name: str | None) -> tuple[Provid
     warning: str | None = None
     if not name:
         name, warning = _autodetect(file_providers or {})
+    if not name and warning:
+        raise ConfigError(warning)
     if not name:
         raise ConfigError(
             "no provider selected and none could be guessed",
@@ -368,8 +370,8 @@ def _autodetect(file_providers: dict) -> tuple[str | None, str | None]:
     if file_providers:
         if len(file_providers) == 1:
             return next(iter(file_providers)), None
-        return None, ("several providers are configured: pass --provider "
-                      "or set default_provider in the config file")
+        return None, ("several providers are configured (" + ", ".join(file_providers)
+                      + "): pass --provider or set default_provider in the config file")
     for candidate in ("openai", "openrouter"):
         env_name = PRESETS[candidate].get("api_key_env")
         if env_name and _env(str(env_name)):
@@ -394,14 +396,20 @@ def resolve(cli: dict) -> tuple[Settings, list[str]]:
     if not isinstance(table, dict):
         raise ConfigError("providers must be a table of [providers.<name>] blocks")
 
-    provider, warning = pick_provider(
-        table,
-        _first(cli.get("provider"), _env("AIQ_PROVIDER"), _text(data.get("default_provider"))))
+    requested = _first(cli.get("provider"), _env("AIQ_PROVIDER"))
+    default_provider = _text(data.get("default_provider"))
+    provider, warning = pick_provider(table, _first(requested, default_provider))
     if warning:
         warnings.append(warning)
 
-    model = _first(cli.get("model"), _env("AIQ_MODEL"), _text(data.get("default_model")),
-                   provider.model)
+    # default_model belongs to the default provider: it replaces the model of a
+    # preset there, but must not be sent to another provider that has its own.
+    block = table.get(provider.name)
+    block_model = _text(block.get("model")) if isinstance(block, dict) else None
+    default_model = _text(data.get("default_model"))
+    is_default = requested is None or requested == default_provider
+    model = _first(cli.get("model"), _env("AIQ_MODEL"), block_model,
+                   default_model if is_default else None, provider.model, default_model)
     if not model:
         raise ConfigError("no model selected for provider " + provider.name,
                           hint="pass --model or set model in [providers." + provider.name + "]")

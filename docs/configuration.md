@@ -11,7 +11,7 @@
 | Key | Type | Default | Also settable with | Notes |
 | --- | --- | --- | --- | --- |
 | `default_provider` | string | guessed | `AIQ_PROVIDER`, `--provider` | name of a `[providers.*]` block or a preset |
-| `default_model` | string | provider model | `AIQ_MODEL`, `--model` | wins over the provider `model` |
+| `default_model` | string | provider model | `AIQ_MODEL`, `--model` | model for the default provider; a `model` in the `[providers.*]` block wins |
 | `max_tokens` | int | `4096` | `AIQ_MAX_TOKENS`, `--max-tokens` | budget for the whole completion, thinking included |
 | `timeout` | float | `240` | `AIQ_TIMEOUT`, `--timeout` | seconds per HTTP request |
 | `stream` | bool | `true` | `AIQ_STREAM`, `--no-stream` | tokens are printed as they arrive |

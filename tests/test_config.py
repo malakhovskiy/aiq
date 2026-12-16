@@ -83,6 +83,17 @@ class ProviderTests(unittest.TestCase):
             with self.assertRaises(ConfigError) as caught:
                 resolve({})
         self.assertIn("--provider", str(caught.exception))
+        self.assertIn("several providers are configured (gw, other)", str(caught.exception))
+
+    def test_default_model_stays_with_the_default_provider(self):
+        path = write_config('default_provider = "openai"\ndefault_model = "gpt-x"\n\n'
+                            '[providers.gw]\nbase_url = "https://a/"\nmodel = "own"\n\n'
+                            '[providers.bare]\nbase_url = "https://b/"\n')
+        expected = {None: "gpt-x", "openai": "gpt-x", "ollama": "llama3.2",
+                    "gw": "own", "bare": "gpt-x"}
+        with isolated_env(AIQ_CONFIG=path):
+            for name, model in expected.items():
+                self.assertEqual(resolve({"provider": name})[0].model, model, name)
 
     def test_base_url_override_from_environment(self):
         path = write_config(FULL_CONFIG)

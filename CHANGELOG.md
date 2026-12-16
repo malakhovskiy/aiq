@@ -4,6 +4,35 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Command mode: `aiq '...' | bash` prints only a runnable command when a shell
+  reads the output; `--exec` and `--no-exec` force it on or off. Incomplete or
+  ambiguous answers print nothing to stdout and exit with 4.
+
+### Changed
+
+- `default_model` no longer overrides the `model` of a `[providers.<name>]`
+  block, nor the preset model of a provider other than the default one.
+- `aiq doctor` exits with 3 when no API key is found.
+
+### Fixed
+
+- A connection that breaks mid-answer, and an error sent inside the stream, are
+  reported with exit code 4 instead of a traceback or a silent success.
+- HTTP 429 is reported as such instead of being hidden by a 404 from the second
+  endpoint candidate.
+- Unquoted questions that start with a command name, such as
+  `aiq history of rome`, are asked rather than run as a command.
+- `aiq config` and `aiq doctor` name the key source that is actually used.
+- With several providers and no default, the error says so and names them.
+- `--show-thinking` and `--show-model` respect `NO_COLOR` and redirection.
+- Closing a pager early (`aiq ... | head -1`) no longer prints a Python warning.
+- Leading blank lines are stripped from streamed answers.
+- The temporary history file is private from the moment it is created.
+
 ## [1.0.0] - 2026-12-14
 
 First public release.

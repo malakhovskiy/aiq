@@ -88,6 +88,18 @@ class CredentialTests(unittest.TestCase):
         self.assertNotIn("abcdefghijklmnopqrstuvwxyz", masked)
         self.assertEqual(credentials.mask(None), "(not set)")
 
+    def test_description_names_the_source_that_is_used(self):
+        describe = credentials.describe_credential_source
+        prov = provider(api_key_env="TEAM_KEY", api_key_file=str(self.home / "key"))
+        with self.isolated():
+            self.assertEqual(describe(prov), "env $TEAM_KEY (not set)")
+            (self.home / ".env").write_text("TEAM_KEY=sk-dsh\n", encoding="utf-8")
+            self.assertIn("DSH", describe(prov))
+            (self.home / "key").write_text("sk-file", encoding="utf-8")
+            self.assertTrue(describe(prov).startswith("file "))
+        with self.isolated(TEAM_KEY="sk-env"):
+            self.assertEqual(describe(prov), "env $TEAM_KEY")
+
     def test_description_mentions_the_source_only(self):
         with self.isolated():
             text = credentials.describe_credential_source(provider(api_key="sk-secret-one"))

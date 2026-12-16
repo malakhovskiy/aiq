@@ -1,6 +1,8 @@
 import contextlib
 import io
 import json
+import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -11,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from aiq import cli  # noqa: E402
 from aiq.client import Completion  # noqa: E402
+from aiq.errors import ModelError  # noqa: E402
 from tests.support import isolated_env  # noqa: E402
 
 
@@ -136,6 +139,53 @@ class AskTests(unittest.TestCase):
         self.assertEqual([m["role"] for m in StubClient.calls[-1]["messages"]],
                          ["system", "user", "assistant", "user"])
 
+    def test_question_starting_with_a_command_name(self):
+        for words in (["history", "of", "rome"], ["models", "of", "cars"]):
+            code, out, _ = run(words)
+            self.assertEqual((code, out.strip()), (0, "42"))
+            self.assertEqual(StubClient.calls[-1]["messages"][-1]["content"], " ".join(words))
+
+    def test_no_escape_codes_without_colour(self):
+        StubClient.thinking = "hm"
+        _, _, err = run(["--show-thinking", "--show-model", "hi"])
+        self.assertIn("hm", err)
+        self.assertNotIn(chr(27), err)
+
+    def test_history_is_private_even_over_a_stale_temporary_file(self):
+        directory = Path(self.state) / "aiq"
+        directory.mkdir()
+        stale = directory / "session.json.tmp"
+        stale.write_text("old")
+        stale.chmod(0o644)
+        run(["hi"], env_overrides={"XDG_STATE_HOME": self.state})
+        session = directory / "session.json"
+        self.assertEqual(session.stat().st_mode & 0o777, 0o600)
+        self.assertFalse(stale.exists())
+
+    def test_error_after_a_partial_answer_gets_its_own_line(self):
+        def fail(client, messages):
+            client.on_text("par")
+            raise ModelError("broke")
+
+        with mock.patch.object(StubClient, "complete", fail):
+            code, out, err = run(["hi"])
+        self.assertEqual((code, out), (4, "par\n"))
+        self.assertIn("broke", err)
+
+    def test_closed_pager_is_silent(self):
+        script = ("import sys; from aiq import cli\n"
+                  "def runner(args, settings, warnings, out, err):\n"
+                  "    out.write('x'); out.flush()\n"
+                  "cli.RUNNERS['models'] = runner\n"
+                  "raise SystemExit(cli.main(['models']))")
+        reader, writer = os.pipe()
+        os.close(reader)
+        with isolated_env(PYTHONPATH=str(Path(cli.__file__).parents[1])):
+            done = subprocess.run([sys.executable, "-c", script], stdout=writer,
+                                  stderr=subprocess.PIPE, check=False)
+        os.close(writer)
+        self.assertEqual((done.returncode, done.stderr), (0, b""))
+
     def test_version(self):
         code, out, _ = run(["--version"])
         self.assertEqual(code, 0)
@@ -208,6 +258,12 @@ class CommandTests(unittest.TestCase):
         self.assertIn("provider        openai", out)
         self.assertIn("api key", out)
         self.assertIn("endpoint", out)
+
+    def test_doctor_fails_without_a_key(self):
+        with mock.patch.object(cli, "_probe", return_value="stubbed"):
+            code, out, _ = run(["doctor"], env_overrides={"AIQ_API_KEY": None})
+        self.assertEqual(code, 3)
+        self.assertIn("key present     NO", out)
 
     def test_history_command_and_clear(self):
         directory = Path(self.state) / "aiq"

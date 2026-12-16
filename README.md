@@ -188,6 +188,7 @@ aiq --version                                # print the version
 | `--new` | start a fresh conversation |
 | `--no-stream` | print the answer only once it is complete |
 | `--json` | print `{provider, model, answer, thinking, finish_reason}` |
+| `--exec`, `--no-exec` | print only a runnable command, or never do so (default: on when piped into a shell) |
 | `-q, --quiet` | suppress status messages |
 | `--show-model` | report model and elapsed time on stderr |
 | `--config PATH` | use another config file |
@@ -215,14 +216,37 @@ Piped input is truncated at 60 000 characters, so a stray `cat` of a huge file
 cannot eat your context window. When stdout is not a terminal, colours and the
 thinking placeholder are off: `aiq '...' > answer.md` writes clean Markdown.
 
+### Straight into a shell
+
+Forgot the exact command? Pipe the answer into a shell and it runs:
+
+```bash
+aiq 'show me size of directories here' | bash
+aiq --exec 'show me size of directories here'     # only print the command
+```
+
+aiq notices that `bash`, `sh`, `zsh`, `dash` or `ksh` is reading the other end
+and prints the bare command instead of prose. Nothing is printed until the
+answer is complete. If the model returns prose, several alternatives or a
+truncated answer, stdout stays empty, so the shell runs nothing. The command
+is echoed on stderr with a leading `+` (`--quiet` hides it).
+
+Detection needs the shell right there in the same pipeline. For anything less
+direct, such as `| sudo bash`, `| ssh host bash` or `$(...)`, pass `--exec`;
+`--no-exec` turns command mode off.
+
+**The command runs without confirmation.** The model is told not to change
+anything you did not ask for, but that is an instruction, not a guarantee. For
+anything that deletes or overwrites, look at it with `--exec` first.
+
 ## Exit codes
 
 | Code | Meaning |
 | --- | --- |
 | `0` | the answer was printed |
 | `2` | nothing to ask, or `config --init` refused to overwrite |
-| `3` | configuration or key problem (typo in a key, unknown provider, no model) |
-| `4` | the endpoint was unreachable, or the model returned nothing |
+| `3` | configuration or key problem (typo in a key, unknown provider, no model); also from `aiq doctor` |
+| `4` | the endpoint was unreachable, failed mid-answer, or the model returned nothing usable |
 | `130` | interrupted with Ctrl-C |
 
 ## Security
@@ -238,7 +262,7 @@ thinking placeholder are off: `aiq '...' > answer.md` writes clean Markdown.
 - Only `http(s)` URLs are used. The request carries your question, so treat it
   the way you treat anything you paste into a chat box.
 - History is written with owner-only permissions (0600) under
-  `~/.local/state/ask/`; use `history = false` or `aiq history --clear`.
+  `~/.local/state/aiq/`; use `history = false` or `aiq history --clear`.
 
 ## Development
 
@@ -253,6 +277,7 @@ Layout:
 src/aiq/config.py       config discovery, presets, layering
 src/aiq/credentials.py  where the API key comes from
 src/aiq/client.py       HTTP, SSE parsing, thinking handling
+src/aiq/shell.py        command mode: spotting | bash, extracting the command
 src/aiq/history.py      the small JSON file behind --continue
 src/aiq/cli.py          argument parsing and the commands
 src/aiq/errors.py       error types and their exit codes

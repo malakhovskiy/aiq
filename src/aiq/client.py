@@ -6,6 +6,7 @@ for the server-sent events, which keeps aiq installable anywhere Python runs.
 
 from __future__ import annotations
 
+import http.client
 import json
 import urllib.error
 import urllib.request
@@ -18,7 +19,7 @@ from .errors import ModelError
 USER_AGENT = "aiq/1.0"
 SUFFIXES = ("/chat/completions", "/v1/chat/completions")
 MAX_ERROR_BODY = 400
-RETRYABLE_STATUS = (404, 405, 415, 429)
+RETRYABLE_STATUS = (404, 405, 415)  # wrong path: try the other candidate
 
 
 def endpoints(base_url: str) -> list[str]:
@@ -150,9 +151,16 @@ class ChatClient:
 
             with response:
                 model = response.headers.get("x-model") or settings.model
-                if not stream:
-                    return self._read_json(response, model, url, candidates)
-                return self._read_stream(response, model, url, candidates)
+                read = self._read_stream if stream else self._read_json
+                try:
+                    return read(response, model, url, candidates)
+                except BrokenPipeError:
+                    raise  # our own reader went away (a pager), not the server
+                except (OSError, http.client.HTTPException) as exc:
+                    raise ModelError("the connection to " + url + " broke mid-answer: "
+                                     + (str(exc) or type(exc).__name__),
+                                     hint="try again, or raise --timeout (now "
+                                     + str(settings.timeout) + "s)") from exc
 
         hint = "check base_url with: aiq doctor"
         if "nodename" in last_error or "Name or service not known" in last_error:
@@ -191,6 +199,14 @@ class ChatClient:
                 event = json.loads(chunk)
             except ValueError:
                 continue
+            if not isinstance(event, dict):
+                continue
+            if event.get("error"):
+                # The status line already said 200, so this is the only notice.
+                error = event["error"]
+                detail = error.get("message") if isinstance(error, dict) else None
+                raise ModelError("error from " + url + ": "
+                                 + str(detail or error)[:MAX_ERROR_BODY])
             if event.get("model"):
                 model = str(event["model"])
             for choice in event.get("choices") or []:
@@ -198,8 +214,10 @@ class ChatClient:
                 delta = choice.get("delta") or {}
                 piece = delta.get("content")
                 if isinstance(piece, str) and piece:
-                    if not text and not piece.strip():
-                        continue  # drop the leading blank some models emit
+                    if not text:
+                        piece = piece.lstrip()  # drop the leading blank some models emit
+                        if not piece:
+                            continue
                     text.append(piece)
                     if self.on_text:
                         self.on_text(piece)
@@ -208,7 +226,6 @@ class ChatClient:
                     thinking.append(thought)
                     if self.on_thinking:
                         self.on_thinking(thought)
-        del url
         return Completion(text="".join(text).strip(), model=model,
                           thinking="".join(thinking).strip(), finish_reason=finish,
                           used_endpoints=used)

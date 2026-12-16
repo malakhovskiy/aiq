@@ -27,10 +27,11 @@ def save(path: Path, messages: list[dict]) -> bool:
     try:
         path.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
         tmp = path.with_suffix(path.suffix + ".tmp")
-        with tmp.open("w", encoding="utf-8") as handle:
+        tmp.unlink(missing_ok=True)  # a leftover would keep its old permissions
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
             json.dump(messages[-MAX_TURNS:], handle, ensure_ascii=False)
         os.replace(tmp, path)
-        os.chmod(path, 0o600)
     except OSError:
         return False
     return True

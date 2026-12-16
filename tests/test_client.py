@@ -1,3 +1,4 @@
+import http.client
 import io
 import json
 import sys
@@ -202,6 +203,56 @@ class ParsingTests(unittest.TestCase):
         client = ChatClient(settings_for(prov, stream=False), prov, "k")
         with self.assertRaises(ModelError):
             client._read_json(FakeResponse(body="<html>not json</html>"), "m", "u", [])
+
+
+class BrokenStreamTests(unittest.TestCase):
+    def ask(self, opener, on_text=None):
+        prov = provider()
+        client = ChatClient(settings_for(prov), prov, "k", on_text=on_text)
+        client._open = opener  # noqa: SLF001
+        return client.complete([{"role": "user", "content": "hi"}])
+
+    def test_connection_lost_mid_answer_is_a_model_error(self):
+        for failure in (TimeoutError("timed out"), http.client.IncompleteRead(b"")):
+            def broken_lines(failure=failure):
+                yield sse([("content", "par")])[0]
+                raise failure
+
+            response = FakeResponse()
+            with mock.patch.object(FakeResponse, "__iter__", lambda self: broken_lines()):
+                with self.assertRaises(ModelError) as caught:
+                    self.ask(lambda *a: response)
+            self.assertIn("broke mid-answer", str(caught.exception))
+
+    def test_closed_pager_is_not_a_connection_error(self):
+        def closed(piece):
+            raise BrokenPipeError
+
+        with self.assertRaises(BrokenPipeError):
+            self.ask(lambda *a: FakeResponse(lines=sse([("content", "hi")])), on_text=closed)
+
+    def test_error_event_inside_the_stream(self):
+        for error in ({"message": "overloaded"}, "overloaded"):
+            lines = [sse([("content", "par")])[0],
+                     b"data: " + json.dumps({"error": error}).encode()]
+            with self.assertRaises(ModelError) as caught:
+                self.ask(lambda *a, lines=lines: FakeResponse(lines=lines))
+            self.assertIn("overloaded", str(caught.exception))
+
+    def test_rate_limit_is_not_hidden_by_the_second_endpoint(self):
+        limited = urllib.error.HTTPError("u", 429, "Too Many", {}, io.BytesIO(b"slow down"))
+        self.addCleanup(limited.close)
+        opener = mock.Mock(side_effect=limited)
+        with self.assertRaises(ModelError) as caught:
+            self.ask(opener)
+        self.assertIn("slow down", str(caught.exception))
+        self.assertEqual(opener.call_count, 1)
+
+    def test_leading_newlines_in_the_first_piece_are_not_streamed(self):
+        seen = []
+        self.ask(lambda *a: FakeResponse(lines=sse([("content", "\n\nHi"), ("content", " you")])),
+                 on_text=seen.append)
+        self.assertEqual(seen, ["Hi", " you"])
 
 
 class FallbackTests(unittest.TestCase):

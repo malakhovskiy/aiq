@@ -41,19 +41,29 @@ def mask(value: str | None) -> str:
 
 
 def describe_credential_source(provider: Provider) -> str:
-    """How the key would be obtained; the key itself is never included."""
-    if os.environ.get("AIQ_API_KEY"):
+    """How the key would be obtained; the key itself is never included.
+
+    Follows the order of resolve_api_key, except that api_key_command is named
+    without being run: it may ask for a password.
+    """
+    if _clean(os.environ.get("AIQ_API_KEY")):
         return "env AIQ_API_KEY"
-    if provider.api_key:
+    if _clean(provider.api_key):
         return "config file api_key (" + str(len(provider.api_key)) + " chars, hidden)"
-    if provider.api_key_env:
-        return "env $" + provider.api_key_env
-    if provider.api_key_file:
+    name = provider.api_key_env
+    if name and _clean(os.environ.get(name)):
+        return "env $" + name
+    if provider.api_key_file and _from_file(provider.api_key_file):
         return "file " + provider.api_key_file
     if provider.api_key_command:
         return "command " + provider.api_key_command
-    if provider.dsh_credentials and provider.api_key_env:
-        return "DSH credential store for $" + provider.api_key_env
+    if provider.dsh_credentials and name and (_dsh_env_value(name)
+                                              or _dsh_credentials_ref(name)):
+        return "DSH credential store for $" + name
+    if name:
+        return "env $" + name + " (not set)"
+    if provider.api_key_file:
+        return "file " + provider.api_key_file + " (missing or empty)"
     return "none configured"
 
 

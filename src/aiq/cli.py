@@ -4,6 +4,7 @@
     git log --oneline -20 | aiq "what happened in these commits?"
     aiq --thinking off 'explain CAP theorem'
     aiq --continue 'and now shorter'
+    aiq 'show me the size of directories here' | bash
     aiq doctor
 """
 
@@ -11,8 +12,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import time
+from dataclasses import replace
 
 from . import __version__
 from .client import ChatClient, Completion, endpoints
@@ -23,6 +26,7 @@ from .credentials import mask, resolve_api_key
 from .errors import AiqError, CredentialError, UsageError
 from .history import append_turn, clear
 from .history import load as load_history
+from .shell import DEFAULT_SHELL, command_prompt, extract_command, piped_shell
 
 COMMANDS = ("doctor", "config", "models", "history")
 STDIN_LIMIT = 60000
@@ -36,6 +40,8 @@ EXAMPLES = """examples:
   cat main.py | aiq 'what does this do'        stdin becomes the context
   aiq --thinking off 'quick question'          faster, no reasoning tokens
   aiq --continue 'and now shorter'             keeps the previous exchange
+  aiq 'size of directories here' | bash        prints only the command, bash runs it
+  aiq --exec 'size of directories here'        prints only the command
   aiq doctor                                   what aiq would do, and why
 """
 
@@ -99,6 +105,10 @@ def build_parser() -> argparse.ArgumentParser:
                         help="print the answer only when it is complete")
     parser.add_argument("--json", dest="json_out", action="store_true",
                         help="print the answer as JSON")
+    parser.add_argument("--exec", dest="exec_mode", action=argparse.BooleanOptionalAction,
+                        default=None,
+                        help="print only a runnable command, never run it; on by itself "
+                             "when the output is piped into a shell")
     parser.add_argument("-q", "--quiet", action="store_true", help="no status messages")
     parser.add_argument("--show-model", dest="show_model", action="store_true",
                         help="report the model and the elapsed time on stderr")
@@ -138,8 +148,24 @@ def build_messages(settings, question: str, continue_chat: bool, new_chat: bool)
     return messages
 
 
+def command_shell(args, out) -> str | None:
+    """The shell to write a command for, or None for an ordinary answer."""
+    if args.json_out:
+        if args.exec_mode:
+            raise UsageError("--exec and --json cannot be combined")
+        return None
+    if args.exec_mode is False:
+        return None
+    return piped_shell(out) or (DEFAULT_SHELL if args.exec_mode else None)
+
+
 def run_aiq(args, settings, warnings, out, err) -> int:
+    shell = command_shell(args, out)
     question = compose_question(args, read_stdin())
+    if shell:
+        # The configured prompt shapes prose; only an explicit -s still applies.
+        prompt = command_prompt(shell) + (chr(10) + args.system if args.system else "")
+        settings = replace(settings, system_prompt=prompt)
     for warning in warnings:
         err.write("aiq: " + warning + chr(10))
 
@@ -155,7 +181,14 @@ def run_aiq(args, settings, warnings, out, err) -> int:
     thinking_shown = bool(args.show_thinking and not plain)
     indicator = Indicator(bool(color and settings.stream and not plain), "thinking...", err)
 
+    def dim(text: str) -> str:
+        return chr(27) + "[2m" + text + chr(27) + "[0m" if color else text
+
+    printed = False
+
     def on_text(piece: str) -> None:
+        nonlocal printed
+        printed = True
         indicator.stop()
         out.write(piece)
         out.flush()
@@ -163,21 +196,26 @@ def run_aiq(args, settings, warnings, out, err) -> int:
     def on_thinking(piece: str) -> None:
         if thinking_shown:
             indicator.stop()
-            err.write(chr(27) + "[2m" + piece + chr(27) + "[0m")
+            err.write(dim(piece))
             err.flush()
 
     indicator.start()
     started = time.time()
     # With --json nothing may touch stdout before the document itself, so the
-    # tokens are collected silently instead of being printed as they arrive.
-    live_output = bool(settings.stream and not args.json_out)
+    # tokens are collected silently instead of being printed as they arrive. A
+    # shell runs each line as it comes in, so it must never see a partial answer.
+    live_output = bool(settings.stream and not args.json_out and not shell)
     client = ChatClient(settings, settings.provider, api_key,
                         on_text=on_text if live_output else None,
                         on_thinking=on_thinking)
     try:
         result: Completion = client.complete(messages)
+        command = extract_command(result.text, result.finish_reason) if shell else ""
     except AiqError as exc:
         indicator.stop()
+        if printed:  # end the partial answer, so the error gets its own line
+            out.write(chr(10))
+            out.flush()
         err.write("aiq: " + str(exc) + chr(10))
         return exc.exit_code
     except KeyboardInterrupt:
@@ -186,7 +224,12 @@ def run_aiq(args, settings, warnings, out, err) -> int:
         return 130
     indicator.stop()
 
-    if args.json_out:
+    if shell:
+        if not plain and not out.isatty():  # show what the shell is about to run
+            err.write("".join("+ " + line + chr(10) for line in command.splitlines()))
+            err.flush()
+        out.write(command + chr(10))
+    elif args.json_out:
         out.write(json.dumps({"provider": settings.provider.name, "model": result.model,
                               "answer": result.text, "thinking": result.thinking or None,
                               "finish_reason": result.finish_reason},
@@ -198,8 +241,8 @@ def run_aiq(args, settings, warnings, out, err) -> int:
     out.flush()
 
     if args.show_model and not plain:
-        err.write(chr(27) + "[2m(" + result.model + ", " + ("%.1f" % (time.time() - started))
-                  + "s, key from " + key_source + ")" + chr(27) + "[0m" + chr(10))
+        err.write(dim("(" + result.model + ", " + ("%.1f" % (time.time() - started))
+                      + "s, key from " + key_source + ")") + chr(10))
     if settings.history:
         # Store exactly what was in context, so a --new answer becomes the
         # first turn of the next conversation rather than being dropped.
@@ -228,6 +271,7 @@ def _probe(url: str, timeout: float) -> str:
 def run_doctor(args, settings, warnings, out, err) -> int:
     import platform
 
+    code = 0
     out.write("aiq " + __version__ + chr(10))
     out.write("python        " + platform.python_version() + " (" + sys.executable + ")"
               + chr(10))
@@ -240,6 +284,7 @@ def run_doctor(args, settings, warnings, out, err) -> int:
         key, source = resolve_api_key(settings.provider)
         out.write("key present     yes (" + mask(key) + ") from " + source + chr(10))
     except CredentialError as exc:
+        code = exc.exit_code
         out.write("key present     NO" + chr(10))
         err.write("aiq: " + str(exc) + chr(10))
 
@@ -261,7 +306,7 @@ def run_doctor(args, settings, warnings, out, err) -> int:
     out.write(chr(10) + "config files  " + ", ".join(str(p) for p in config_candidates())
               + chr(10))
     out.write("history file  " + str(settings.history_path) + chr(10))
-    return 0
+    return code
 
 
 STARTER_CONFIG = """# aiq configuration - see docs/configuration.md for every supported key.
@@ -366,6 +411,10 @@ def main(argv=None) -> int:
     elif command == "history":
         parser.add_argument("--clear", action="store_true", help="delete the stored history")
     args = parser.parse_args(rest)
+    if command != "aiq" and args.question:
+        # No command takes words, so "history of rome" is an unquoted question.
+        args = build_parser().parse_args([command] + rest)
+        command = "aiq"
 
     out, err = sys.stdout, sys.stderr
     if command == "aiq" and getattr(args, "version", False):
@@ -397,6 +446,10 @@ def main(argv=None) -> int:
         err.write("aiq: " + str(exc) + chr(10))
         return exc.exit_code
     except BrokenPipeError:  # a pager closed early
+        # Python flushes stdout once more on exit and would complain about it.
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(devnull, out.fileno())
+        os.close(devnull)
         return 0
     except KeyboardInterrupt:
         err.write(chr(10) + "aiq: interrupted" + chr(10))
