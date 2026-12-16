@@ -5,6 +5,10 @@ shell: a pipe looks the same whether bash, less or $(...) is at the other end,
 so the process table is consulted for a shell started in the same pipeline.
 The second is making sure that only a command is ever printed: the model must
 put it in a fenced block, and anything else is refused rather than guessed at.
+
+On Windows the first problem has no answer: iex runs inside PowerShell, so there
+is no process to find. Command mode is asked for with --exec there, and the
+process table only tells which shell aiq was started from.
 """
 
 from __future__ import annotations
@@ -14,11 +18,20 @@ import platform
 import re
 import stat
 import subprocess
+import sys
 
 from .errors import ModelError
 
 SHELLS = ("bash", "sh", "zsh", "dash", "ksh")
 DEFAULT_SHELL = "bash"
+# iex runs its input line by line, so a block spread over several lines would
+# fall apart and its body could run on its own. One line is all these may get.
+ONE_LINE_SHELLS = {
+    "powershell": "Windows PowerShell 5.1 (no &&, || or ternary operator)",
+    "pwsh": "PowerShell 7",
+    "cmd": "cmd.exe (as typed at the prompt: %i in a for loop, not %%i)",
+}
+ALL_SHELLS = SHELLS + tuple(ONE_LINE_SHELLS)
 FENCE = re.compile(r"^[ \t]*```[^\n`]*\n(.*?)^[ \t]*```[ \t]*$", re.MULTILINE | re.DOTALL)
 
 
@@ -78,23 +91,100 @@ def piped_shell(stream) -> str | None:
         return None
 
 
+def windows_processes() -> dict[int, tuple[int, str]]:  # pragma: no cover - Windows only
+    """Every process as pid -> (parent pid, executable name), from the Win32 API."""
+    import ctypes
+    from ctypes import wintypes
+
+    class Entry(ctypes.Structure):
+        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD),
+                    ("th32ProcessID", wintypes.DWORD), ("th32DefaultHeapID", ctypes.c_size_t),
+                    ("th32ModuleID", wintypes.DWORD), ("cntThreads", wintypes.DWORD),
+                    ("th32ParentProcessID", wintypes.DWORD), ("pcPriClassBase", wintypes.LONG),
+                    ("dwFlags", wintypes.DWORD), ("szExeFile", wintypes.WCHAR * 260)]
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+    kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    for name in ("Process32FirstW", "Process32NextW"):
+        getattr(kernel32, name).argtypes = [wintypes.HANDLE, ctypes.POINTER(Entry)]
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+
+    snapshot = kernel32.CreateToolhelp32Snapshot(0x2, 0)  # TH32CS_SNAPPROCESS
+    if snapshot == wintypes.HANDLE(-1).value:
+        raise OSError("cannot list processes")
+    table = {}
+    try:
+        entry = Entry(dwSize=ctypes.sizeof(Entry))
+        more = kernel32.Process32FirstW(snapshot, ctypes.byref(entry))
+        while more:
+            table[entry.th32ProcessID] = (entry.th32ParentProcessID, entry.szExeFile)
+            more = kernel32.Process32NextW(snapshot, ctypes.byref(entry))
+    finally:
+        kernel32.CloseHandle(snapshot)
+    return table
+
+
+def ancestor_shell(table: dict[int, tuple[int, str]], pid: int) -> str | None:
+    """The nearest shell above pid; launchers such as aiq.exe sit in between."""
+    seen = set()
+    while pid in table and pid not in seen:
+        seen.add(pid)
+        pid, executable = table[pid]
+        name = executable.lower().removesuffix(".exe")
+        if name in ALL_SHELLS:
+            return name
+    return None
+
+
+def current_shell() -> str:
+    """The shell to write for when --exec is given without --shell."""
+    if sys.platform != "win32":
+        return DEFAULT_SHELL
+    try:
+        return ancestor_shell(windows_processes(), os.getpid()) or "powershell"
+    except (OSError, AttributeError):
+        return "powershell"
+
+
+def match_console_encoding(stream) -> None:
+    """Write what the next program in a Windows pipeline will decode.
+
+    Python encodes piped output with the ANSI code page, while PowerShell and
+    cmd read it with the console one, which garbles any non-ASCII file name.
+    """
+    if sys.platform != "win32" or stream.isatty():
+        return
+    import ctypes
+
+    page = ctypes.windll.kernel32.GetConsoleOutputCP()
+    if page and hasattr(stream, "reconfigure"):
+        stream.reconfigure(encoding="utf-8" if page == 65001 else "cp" + str(page))
+
+
 def command_prompt(shell: str) -> str:
     """System prompt that asks for one runnable command and nothing else."""
     system = platform.system()
+    if shell in ("powershell", "cmd"):
+        system = "Windows"  # they exist nowhere else, whatever aiq itself runs on
     if system == "Darwin":
         system = "macOS (BSD userland: GNU-only options do not exist; bash is 3.2)"
     return (
-        "You translate a request into a command. Your answer is piped into " + shell
+        "You translate a request into a command. Your answer is piped into "
+        + ONE_LINE_SHELLS.get(shell, shell)
         + " on " + (system or "a Unix system") + " and runs immediately in the user's "
         "current directory, without review. Reply with exactly one Markdown code block "
-        "holding the command or a short script, and no text outside it. Give one solution, "
+        "holding " + ("a command on a single line" if shell in ONE_LINE_SHELLS
+                      else "the command or a short script")
+        + ", and no text outside it. Give one solution, "
         "not alternatives. Do not use placeholders, sudo or interactive programs unless "
         "asked for. Never delete, overwrite or change anything the request does not "
         "explicitly ask to change. If the request cannot be done or is missing a detail, "
         "reply with one sentence and no code block.")
 
 
-def extract_command(text: str, finish_reason: str | None = None) -> str:
+def extract_command(text: str, finish_reason: str | None = None,
+                    shell: str = DEFAULT_SHELL) -> str:
     """The command in a model answer; raises ModelError unless there is exactly one."""
     if finish_reason == "length":
         raise ModelError("the command was cut off, so it was not printed",
@@ -107,4 +197,8 @@ def extract_command(text: str, finish_reason: str | None = None) -> str:
         reason = "several commands" if len(blocks) > 1 else "no command"
         raise ModelError("the model returned " + reason + ", so nothing was printed:\n" + text,
                          hint="rephrase the request, or pass --no-exec for a normal answer")
+    if shell in ONE_LINE_SHELLS and "\n" in blocks[0]:
+        raise ModelError("the command spans several lines, which " + shell
+                         + " would run one by one, so nothing was printed:\n" + blocks[0],
+                         hint="ask again, or ask for a one-liner")
     return blocks[0]

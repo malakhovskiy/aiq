@@ -47,7 +47,7 @@ class CredentialTests(unittest.TestCase):
     def test_key_command(self):
         with self.isolated():
             key, source = credentials.resolve_api_key(
-                provider(api_key_command="printf sk-from-cmd"))
+                provider(api_key_command="echo sk-from-cmd"))
         self.assertEqual(key, "sk-from-cmd")
         self.assertIn("command", source)
 

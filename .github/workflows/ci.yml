@@ -12,12 +12,16 @@ permissions:
 
 jobs:
   test:
-    name: tests on Python ${{ matrix.python-version }}
-    runs-on: ubuntu-latest
+    name: tests on Python ${{ matrix.python-version }}, ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         python-version: ["3.11", "3.12", "3.13"]
+        os: [ubuntu-latest]
+        include:
+          - python-version: "3.13"
+            os: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -28,6 +32,7 @@ jobs:
       - name: Unit tests
         run: python -m unittest discover -s tests -t . -v
       - name: Console script smoke test
+        shell: bash
         run: |
           aiq --version
           aiq config --init --force

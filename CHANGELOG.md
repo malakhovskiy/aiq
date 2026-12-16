@@ -11,6 +11,8 @@ All notable changes to this project are documented here. The format follows
 - Command mode: `aiq '...' | bash` prints only a runnable command when a shell
   reads the output; `--exec` and `--no-exec` force it on or off. Incomplete or
   ambiguous answers print nothing to stdout and exit with 4.
+- PowerShell and cmd support in command mode: `aiq --exec '...' | iex`, with
+  `--shell` to choose the target shell explicitly.
 
 ### Changed
 

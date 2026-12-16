@@ -189,6 +189,7 @@ aiq --version                                # print the version
 | `--no-stream` | print the answer only once it is complete |
 | `--json` | print `{provider, model, answer, thinking, finish_reason}` |
 | `--exec`, `--no-exec` | print only a runnable command, or never do so (default: on when piped into a shell) |
+| `--shell NAME` | write the command for that shell; implies `--exec` |
 | `-q, --quiet` | suppress status messages |
 | `--show-model` | report model and elapsed time on stderr |
 | `--config PATH` | use another config file |
@@ -234,6 +235,22 @@ is echoed on stderr with a leading `+` (`--quiet` hides it).
 Detection needs the shell right there in the same pipeline. For anything less
 direct, such as `| sudo bash`, `| ssh host bash` or `$(...)`, pass `--exec`;
 `--no-exec` turns command mode off.
+
+On Windows, always pass `--exec`: PowerShell's `iex` is not a separate process,
+so there is nothing to detect.
+
+```powershell
+aiq --exec 'show me size of directories here' | iex
+```
+
+```bat
+aiq --exec "show me size of directories here" | cmd /q
+```
+
+aiq writes for the shell it was started from; `--shell` picks another one:
+`bash`, `sh`, `zsh`, `dash`, `ksh`, `powershell` (5.1), `pwsh` (7) or `cmd`.
+PowerShell runs piped text line by line, so a command that spans several lines
+is refused for it, and for `cmd` as well.
 
 **The command runs without confirmation.** The model is told not to change
 anything you did not ask for, but that is an instruction, not a guarantee. For

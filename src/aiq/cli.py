@@ -23,10 +23,11 @@ from .config import (EFFORTS, THINKING_VALUES, Provider, Settings,
                      config_candidates, find_config_file, known_providers,
                      load_toml, resolve)
 from .credentials import mask, resolve_api_key
-from .errors import AiqError, CredentialError, UsageError
+from .errors import AiqError, CredentialError, ModelError, UsageError
 from .history import append_turn, clear
 from .history import load as load_history
-from .shell import DEFAULT_SHELL, command_prompt, extract_command, piped_shell
+from .shell import (ALL_SHELLS, command_prompt, current_shell, extract_command,
+                    match_console_encoding, piped_shell)
 
 COMMANDS = ("doctor", "config", "models", "history")
 STDIN_LIMIT = 60000
@@ -42,6 +43,7 @@ EXAMPLES = """examples:
   aiq --continue 'and now shorter'             keeps the previous exchange
   aiq 'size of directories here' | bash        prints only the command, bash runs it
   aiq --exec 'size of directories here'        prints only the command
+  aiq --exec 'size of directories here' | iex  the same in PowerShell
   aiq doctor                                   what aiq would do, and why
 """
 
@@ -109,6 +111,8 @@ def build_parser() -> argparse.ArgumentParser:
                         default=None,
                         help="print only a runnable command, never run it; on by itself "
                              "when the output is piped into a shell")
+    parser.add_argument("--shell", choices=ALL_SHELLS,
+                        help="write the command for this shell; implies --exec")
     parser.add_argument("-q", "--quiet", action="store_true", help="no status messages")
     parser.add_argument("--show-model", dest="show_model", action="store_true",
                         help="report the model and the elapsed time on stderr")
@@ -150,13 +154,16 @@ def build_messages(settings, question: str, continue_chat: bool, new_chat: bool)
 
 def command_shell(args, out) -> str | None:
     """The shell to write a command for, or None for an ordinary answer."""
+    if args.shell and args.exec_mode is False:
+        raise UsageError("--shell and --no-exec cannot be combined")
+    wanted = bool(args.exec_mode or args.shell)
     if args.json_out:
-        if args.exec_mode:
+        if wanted:
             raise UsageError("--exec and --json cannot be combined")
         return None
     if args.exec_mode is False:
         return None
-    return piped_shell(out) or (DEFAULT_SHELL if args.exec_mode else None)
+    return args.shell or piped_shell(out) or (current_shell() if wanted else None)
 
 
 def run_aiq(args, settings, warnings, out, err) -> int:
@@ -210,7 +217,8 @@ def run_aiq(args, settings, warnings, out, err) -> int:
                         on_thinking=on_thinking)
     try:
         result: Completion = client.complete(messages)
-        command = extract_command(result.text, result.finish_reason) if shell else ""
+        command = (extract_command(result.text, result.finish_reason, shell)
+                   if shell else "")
     except AiqError as exc:
         indicator.stop()
         if printed:  # end the partial answer, so the error gets its own line
@@ -228,7 +236,12 @@ def run_aiq(args, settings, warnings, out, err) -> int:
         if not plain and not out.isatty():  # show what the shell is about to run
             err.write("".join("+ " + line + chr(10) for line in command.splitlines()))
             err.flush()
-        out.write(command + chr(10))
+        match_console_encoding(out)
+        try:
+            out.write(command + chr(10))
+        except UnicodeEncodeError as exc:
+            raise ModelError("the console code page cannot represent this command:\n" + command,
+                             hint="switch the console to UTF-8 first: chcp 65001") from exc
     elif args.json_out:
         out.write(json.dumps({"provider": settings.provider.name, "model": result.model,
                               "answer": result.text, "thinking": result.thinking or None,

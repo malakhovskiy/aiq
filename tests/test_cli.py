@@ -159,7 +159,8 @@ class AskTests(unittest.TestCase):
         stale.chmod(0o644)
         run(["hi"], env_overrides={"XDG_STATE_HOME": self.state})
         session = directory / "session.json"
-        self.assertEqual(session.stat().st_mode & 0o777, 0o600)
+        if os.name == "posix":  # Windows has no such permission bits
+            self.assertEqual(session.stat().st_mode & 0o777, 0o600)
         self.assertFalse(stale.exists())
 
     def test_error_after_a_partial_answer_gets_its_own_line(self):
