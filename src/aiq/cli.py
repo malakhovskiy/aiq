@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import argparse
+import errno
 import json
 import os
 import sys
@@ -76,6 +77,12 @@ class Indicator:
         except OSError:
             pass
         self.shown = False
+
+
+def reader_gone(exc: OSError) -> bool:
+    """True when stdout was closed by its reader; Windows calls that EINVAL."""
+    return isinstance(exc, BrokenPipeError) or (sys.platform == "win32"
+                                                and exc.errno == errno.EINVAL)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -197,8 +204,13 @@ def run_aiq(args, settings, warnings, out, err) -> int:
         nonlocal printed
         printed = True
         indicator.stop()
-        out.write(piece)
-        out.flush()
+        try:
+            out.write(piece)
+            out.flush()
+        except OSError as exc:
+            if reader_gone(exc):  # one name for it, so the client can tell it apart
+                raise BrokenPipeError from exc
+            raise
 
     def on_thinking(piece: str) -> None:
         if thinking_shown:
@@ -458,7 +470,10 @@ def main(argv=None) -> int:
     except AiqError as exc:
         err.write("aiq: " + str(exc) + chr(10))
         return exc.exit_code
-    except BrokenPipeError:  # a pager closed early
+    except OSError as exc:
+        if not reader_gone(exc):
+            raise
+        # A pager closed early, which is not an error.
         # Python flushes stdout once more on exit and would complain about it.
         devnull = os.open(os.devnull, os.O_WRONLY)
         os.dup2(devnull, out.fileno())

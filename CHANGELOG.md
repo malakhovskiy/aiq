@@ -31,7 +31,8 @@ All notable changes to this project are documented here. The format follows
 - `aiq config` and `aiq doctor` name the key source that is actually used.
 - With several providers and no default, the error says so and names them.
 - `--show-thinking` and `--show-model` respect `NO_COLOR` and redirection.
-- Closing a pager early (`aiq ... | head -1`) no longer prints a Python warning.
+- Closing a pager early (`aiq ... | head -1`) no longer prints a Python warning,
+  on Windows included.
 - Leading blank lines are stripped from streamed answers.
 - The temporary history file is private from the moment it is created.
 
